@@ -208,6 +208,35 @@ class BundleCalculatorTab:
         else:
             m3.metric("💰 ประหยัดได้", "—")
 
+        # ── Visual Comparison Chart ──────────────────────────────────────────
+        if best_bundle_price is not None:
+            import plotly.express as px
+            chart_data = pd.DataFrame({
+                "Category": ["ซื้อแยกวิชา (Cheapest Singles)", "แพ็กเกจที่แนะนำ (Best Bundle)"],
+                "Price": [singles_total, best_bundle_price],
+                "Color": ["#94A3B8", "#2563EB"]
+            })
+            fig_comp = px.bar(
+                chart_data,
+                x="Price",
+                y="Category",
+                orientation='h',
+                text_auto=",.0f",
+                color="Category",
+                color_discrete_map={
+                    "ซื้อแยกวิชา (Cheapest Singles)": "#94A3B8",
+                    "แพ็กเกจที่แนะนำ (Best Bundle)": "#2563EB"
+                },
+                labels={"Price": "ราคา (บาท)", "Category": ""},
+            )
+            fig_comp.update_layout(
+                showlegend=False,
+                height=250,
+                margin=dict(l=20, r=20, t=30, b=20),
+                xaxis=dict(title="ราคา (บาท)")
+            )
+            st.plotly_chart(fig_comp, use_container_width=True)
+
         st.divider()
 
         # ── Side-by-Side Comparison ───────────────────────────────────────────

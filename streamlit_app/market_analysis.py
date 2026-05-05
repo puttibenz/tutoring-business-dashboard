@@ -127,22 +127,33 @@ class MarketAnalysisTab:
         fig_box_price.update_layout(height=420, showlegend=False)
         st.plotly_chart(fig_box_price, use_container_width=True)
 
+        # ── Price Heatmap ─────────────────────────────────────────────────────
         st.markdown("""
         <div class="section-header" style="margin-top:1rem;">
-          <div class="icon">⏱️</div>
+          <div class="icon">🔥</div>
           <div>
-            <h2>การกระจายจำนวนชั่วโมงของแต่ละสถาบัน</h2>
-            <p>Hours distribution per institute</p>
+            <h2>Heatmap: ฿/ชม. เฉลี่ย (Institute × Subject)</h2>
+            <p>วิเคราะห์ความคุ้มค่าและความแรงของราคาแยกตามกลุ่มวิชา</p>
           </div>
         </div>
         """, unsafe_allow_html=True)
-        fig_box_hours = px.box(
-            filtered, x="institute_name", y="total_hours", color="institute_name",
-            points="outliers",
-            labels={"institute_name": "สถาบัน", "total_hours": "ชั่วโมงเรียน"},
-        )
-        fig_box_hours.update_layout(height=420, showlegend=False)
-        st.plotly_chart(fig_box_hours, use_container_width=True)
+
+        heatmap_data = filtered.groupby(["institute_name", "subject"])["price_per_hour"].mean().unstack(fill_value=0)
+        
+        # Ensure it's not too small to display
+        if not heatmap_data.empty:
+            fig_heatmap = px.imshow(
+                heatmap_data,
+                labels=dict(x="วิชา", y="สถาบัน", color="฿/ชม. เฉลี่ย"),
+                x=heatmap_data.columns,
+                y=heatmap_data.index,
+                color_continuous_scale="Viridis",
+                text_auto=".0f"
+            )
+            fig_heatmap.update_layout(height=450)
+            st.plotly_chart(fig_heatmap, use_container_width=True)
+        else:
+            st.info("ไม่สามารถสร้าง Heatmap ได้เนื่องจากข้อมูลไม่เพียงพอ")
 
         st.divider()
 

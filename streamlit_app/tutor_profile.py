@@ -139,10 +139,15 @@ class TutorProfileTab:
         """, unsafe_allow_html=True)
         full_cols = [
             "institute_name", "course_name", "subject",
-            "course_type", "total_hours", "price", "price_per_hour",
+            "course_type", "total_hours", "price", "price_per_hour", "url"
         ]
         st.dataframe(
             tutor_df[full_cols].sort_values("price_per_hour"),
             use_container_width=True,
             height=380,
+            column_config={
+                "url": st.column_config.LinkColumn("URL", help="คลิกเพื่อไปยังหน้าคอร์ส"),
+                "price": st.column_config.NumberColumn("ราคา (฿)", format="฿%d"),
+                "price_per_hour": st.column_config.NumberColumn("฿/ชม.", format="%.1f"),
+            }
         )

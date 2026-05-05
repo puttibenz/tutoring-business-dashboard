@@ -19,6 +19,16 @@ class CourseFinderTab:
         </div>
         """, unsafe_allow_html=True)
 
+        # ── Search Bar ──────────────────────────────────────────────────────────
+        search_query = st.text_input(
+            "🔍 ค้นหาชื่อคอร์ส (Real-time Filter)",
+            placeholder="พิมพ์ชื่อคอร์สที่ต้องการ... เช่น ตะลุยโจทย์, ม.4, PAT1",
+            key="tab1_search_query"
+        )
+
+        if search_query:
+            filtered = filtered[filtered["course_name"].str.contains(search_query, case=False, na=False)]
+
         # ── Results Table ───────────────────────────────────────────────────────────
         st.markdown(f"""
         <div class="section-header">
@@ -32,12 +42,26 @@ class CourseFinderTab:
 
         display_cols = [
             "institute_name", "course_name", "tutor", "subject",
-            "course_type", "total_hours", "price", "price_per_hour",'course_scope'
+            "course_type", "total_hours", "price", "price_per_hour", "course_scope", "url"
         ]
         st.dataframe(
             filtered[display_cols].sort_values("price_per_hour"),
             use_container_width=True,
             height=450,
+            column_config={
+                "url": st.column_config.LinkColumn("URL", help="คลิกเพื่อไปยังหน้าคอร์ส"),
+                "price": st.column_config.NumberColumn("ราคา (฿)", format="฿%d"),
+                "price_per_hour": st.column_config.NumberColumn("฿/ชม.", format="%.1f"),
+            }
+        )
+
+        # ── Export to CSV ───────────────────────────────────────────────────
+        csv_data = filtered.to_csv(index=False).encode('utf-8-sig')
+        st.download_button(
+            label="📥 Export to CSV",
+            data=csv_data,
+            file_name="filtered_courses.csv",
+            mime="text/csv",
         )
 
         # ── Tutor Comparison ─────────────────────────────────────────────────
