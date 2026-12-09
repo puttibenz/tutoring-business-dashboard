@@ -7,7 +7,14 @@ import pandas as pd
 # Allow importing the streamlit_app package from the workspace root
 sys.path.insert(0, os.path.dirname(__file__))
 
-from streamlit_app import CourseFinderTab, MarketAnalysisTab, BundleCalculatorTab, TutorProfileTab
+from streamlit_app import (
+    BundleCalculatorTab,
+    CourseFinderTab,
+    MarketAnalysisTab,
+    PriceValuationTab,
+    TutorProfileTab,
+)
+from streamlit_app.pricing_model import PricingModelBundle, fit_pricing_model
 
 st.set_page_config(
     page_title="Tutoring Business Dashboard",
@@ -21,11 +28,7 @@ st.markdown("""
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
 @import url('https://fonts.googleapis.com/icon?family=Material+Icons+Sharp');
 
-/* Fix sidebar collapse button icon rendering */
-[data-testid="stSidebarCollapsedControl"] span,
-[data-testid="stSidebarContent"] button span,
-button[kind="header"] span,
-.st-emotion-cache-1rtdyuf span,
+/* Fix sidebar collapse button icon rendering without breaking header Deploy button */
 span.material-icons-sharp {
     font-family: 'Material Icons Sharp' !important;
     font-size: 20px !important;
@@ -42,24 +45,22 @@ span.material-icons-sharp {
 }
 
 /* ── Base Typography & Force Light Mode ─────────────────────────── */
-html, body, .stApp, .stApp * {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif !important;
+html, body, .stApp,
+.stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label, .stApp input, .stApp textarea {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
 }
 .stApp { background-color: #F8FAFC !important; color: #1E293B !important; }
 
-/* Force all main-area text to be dark so it stays visible on white bg */
-[data-testid="stAppViewContainer"] label,
-[data-testid="stAppViewContainer"] p,
-[data-testid="stAppViewContainer"] span:not([data-baseweb]),
-[data-testid="stAppViewContainer"] div[class*="stMarkdown"] {
+/* Force main-area text dark without affecting dark sidebar */
+[data-testid="stMain"] label,
+[data-testid="stMain"] p,
+[data-testid="stMain"] span:not([data-baseweb]):not([data-testid="stIconMaterial"]),
+[data-testid="stMain"] div[class*="stMarkdown"] {
     color: #1E293B !important;
 }
-/* Widget labels (multiselect, selectbox, radio, slider, etc.) */
-[data-testid="stWidgetLabel"],
-[data-testid="stWidgetLabel"] p,
-.stSelectbox label, .stMultiSelect label,
-.stSlider label, .stRadio label,
-.stTextInput label, .stToggle label {
+/* Widget labels in main area */
+[data-testid="stMain"] [data-testid="stWidgetLabel"],
+[data-testid="stMain"] [data-testid="stWidgetLabel"] p {
     color: #334155 !important;
 }
 /* Metric delta / general fine text */
@@ -84,8 +85,12 @@ html, body, .stApp, .stApp * {
     border-right: 1px solid #1E293B !important;
 }
 [data-testid="stSidebar"] label,
-[data-testid="stSidebar"] p {
+[data-testid="stSidebar"] p,
+[data-testid="stSidebar"] [data-testid="stWidgetLabel"] span {
     color: #CBD5E1 !important;
+}
+[data-testid="stSidebar"] [data-baseweb="select"] span {
+    color: #1E293B !important;
 }
 [data-testid="stSidebar"] h1,
 [data-testid="stSidebar"] h2,
@@ -323,15 +328,24 @@ html, body, .stApp, .stApp * {
 </style>
 """, unsafe_allow_html=True)
 
-# ── Load Data ────────────────────────────────────────────────────────────────
+# ── Load Data & Models ────────────────────────────────────────────────────────
 @st.cache_data
 def load_data() -> tuple[pd.DataFrame, pd.DataFrame]:
-    courses = pd.read_csv("data/processed/cleaned_courses.csv")
-    tutor_map = pd.read_csv("data/processed/tutor_course_mapping.csv")
+    base_dir = os.path.dirname(__file__)
+    courses = pd.read_csv(os.path.join(base_dir, "data", "processed", "cleaned_courses.csv"))
+    tutor_map = pd.read_csv(os.path.join(base_dir, "data", "processed", "tutor_course_mapping.csv"))
     return courses, tutor_map
 
 
+@st.cache_resource
+def load_pricing_model(
+    courses_df: pd.DataFrame, tutor_map_df: pd.DataFrame
+) -> PricingModelBundle:
+    return fit_pricing_model(courses_df, tutor_map_df)
+
+
 courses, tutor_map = load_data()
+pricing_bundle = load_pricing_model(courses, tutor_map)
 
 # ── App Hero Header ───────────────────────────────────────────────────────────
 st.markdown(f"""
@@ -420,17 +434,19 @@ filtered_tutor_map = tutor_map.merge(
 )
 
 # ── Tabs ─────────────────────────────────────────────────────────────────────
-tab1, tab2, tab3, tab4 = st.tabs([
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "🎓  Course Finder",
     "💼  Market Analysis",
-    "🧮  Bundle Calculator",
+    "🧮  Bundle Optimizer",
     "🧑‍🏫  Tutor Profile",
+    "🏷️  Price Valuation",
 ])
 
 course_finder_tab = CourseFinderTab(courses, tutor_map)
 market_analysis_tab = MarketAnalysisTab(courses, tutor_map)
 bundle_calculator_tab = BundleCalculatorTab(courses, tutor_map)
 tutor_profile_tab = TutorProfileTab(courses, tutor_map)
+price_valuation_tab = PriceValuationTab(courses, tutor_map, pricing_bundle)
 
 with tab1:
     course_finder_tab.render(filtered, filtered_tutor_map)
@@ -443,3 +459,6 @@ with tab3:
 
 with tab4:
     tutor_profile_tab.render(filtered, filtered_tutor_map)
+
+with tab5:
+    price_valuation_tab.render(filtered, filtered_tutor_map)

@@ -19,6 +19,10 @@ class MarketAnalysisTab:
         </div>
         """, unsafe_allow_html=True)
 
+        if filtered.empty:
+            st.warning("ไม่พบคอร์สที่ตรงกับตัวกรองปัจจุบัน กรุณาปรับ Smart Filters ด้านซ้าย")
+            return
+
         # ── KPI Metrics ──────────────────────────────────────────────────────
         avg_market_price = filtered["price"].mean()
         avg_market_pph = filtered["price_per_hour"].mean()

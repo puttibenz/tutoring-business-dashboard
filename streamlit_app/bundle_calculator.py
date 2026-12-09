@@ -1,321 +1,360 @@
-import streamlit as st
+from __future__ import annotations
+
+import math
+
 import pandas as pd
+import plotly.express as px
+import streamlit as st
 
+from streamlit_app.optimizer import (
+    COMBO_SUBJECT_MAP,
+    CORE_SUBJECTS,
+    SUBJECT_KEYWORDS,
+    optimize_bundle_ilp,
+)
 
-SUBJECT_KEYWORDS: dict[str, list[str]] = {
-    "คณิตศาสตร์": ["คณิต"],
-    "ฟิสิกส์":    ["ฟิสิกส์"],
-    "เคมี":       ["เคมี"],
-    "ชีววิทยา":  ["ชีวะ", "ชีว"],
-    "ภาษาไทย":   ["ภาษาไทย", "ไทย-สังคม"],
-    "สังคมศึกษา": ["สังคม", "ไทย-สังคม"],
-    "ภาษาอังกฤษ": ["อังกฤษ", "English"],
-    "ความถนัด (TGAT/TPAT/สอบเฉพาะทาง)": ["TGAT", "TPAT", "ความถนัด"],
-}
-
-COMBO_SUBJECT_MAP: dict[str, list[str]] = {
-    "ภาษาไทย-สังคมศึกษา":                    ["ภาษาไทย", "สังคมศึกษา"],
-    "วิทยาศาสตร์รวม (ฟิสิกส์/เคมี/ชีวะ)":   ["ฟิสิกส์", "เคมี", "ชีววิทยา"],
-    "แพ็กเกจวิทย์-คณิต (รวมวิชา)":          ["ฟิสิกส์", "เคมี", "ชีววิทยา", "คณิตศาสตร์"],
-    "แพ็กเกจเตรียมสอบแพทย์ (กสพท/TPAT1)": [
-        "ฟิสิกส์", "เคมี", "ชีววิทยา", "คณิตศาสตร์",
-        "ภาษาไทย", "สังคมศึกษา", "ภาษาอังกฤษ",
-        "ความถนัด (TGAT/TPAT/สอบเฉพาะทาง)",
-    ],
-    "แพ็กเกจเตรียมสอบวิศวะ (TPAT3)": [
-        "ฟิสิกส์", "คณิตศาสตร์", "ภาษาอังกฤษ",
-        "ความถนัด (TGAT/TPAT/สอบเฉพาะทาง)",
-    ],
-    "ความถนัด (TGAT/TPAT/สอบเฉพาะทาง)": ["ความถนัด (TGAT/TPAT/สอบเฉพาะทาง)"],
-}
-
-CORE_SUBJECTS: list[str] = [
-    "คณิตศาสตร์", "ฟิสิกส์", "เคมี", "ชีววิทยา",
-    "ภาษาไทย", "สังคมศึกษา", "ภาษาอังกฤษ",
-    "ความถนัด (TGAT/TPAT/สอบเฉพาะทาง)",
+__all__ = [
+    "BundleCalculatorTab",
+    "CORE_SUBJECTS",
+    "SUBJECT_KEYWORDS",
+    "COMBO_SUBJECT_MAP",
 ]
 
 
 class BundleCalculatorTab:
-    """Tab 3 — Smart Bundle Calculator (🧮)"""
+    """Tab 3 — ILP Smart Bundle Optimizer (🧮)"""
 
     def __init__(self, courses_df: pd.DataFrame, tutor_map_df: pd.DataFrame):
         self.courses = courses_df
         self.tutor_map = tutor_map_df
-
-    # ── Private helpers ───────────────────────────────────────────────────────
-
-    def _get_bundle_subjects(self, row: pd.Series) -> set[str]:
-        """Return set of core subjects covered by a bundle row."""
-        if row["subject"] in COMBO_SUBJECT_MAP:
-            return set(COMBO_SUBJECT_MAP[row["subject"]])
-        covered: set[str] = set()
-        if row["subject"] in CORE_SUBJECTS:
-            covered.add(row["subject"])
-        name = str(row["course_name"])
-        for subj, keywords in SUBJECT_KEYWORDS.items():
-            if any(kw in name for kw in keywords):
-                covered.add(subj)
-        return covered
-
-    def _find_cheapest_singles(
-        self, selected: list[str], pool: pd.DataFrame
-    ) -> tuple[pd.DataFrame, float]:
-        """For each selected subject, find cheapest single-subject course."""
-        if "course_scope" in pool.columns:
-            pool = pool[pool["course_scope"] == "Full Course (คอร์สเตรียมสอบ/รวมเทอม)"]
-        rows = []
-        total = 0.0
-        for subj in selected:
-            candidates = pool[
-                (pool["subject"] == subj)
-                & (pool["course_type"].isin(["ติวเนื้อหา/เสริมเกรด", "ปูพื้นฐาน"]))
-                & (pool["price"] > 0)
-            ]
-            if candidates.empty:
-                rows.append({
-                    "วิชา": subj,
-                    "คอร์ส": "ไม่พบคอร์สแยก",
-                    "สถาบัน": "-",
-                    "ราคา (฿)": None,
-                    "url": "",
-                })
-            else:
-                best = candidates.loc[candidates["price"].idxmin()]
-                rows.append({
-                    "วิชา": subj,
-                    "คอร์ส": best["course_name"],
-                    "สถาบัน": best["institute_name"],
-                    "ราคา (฿)": best["price"],
-                    "url": best["url"],
-                })
-                total += best["price"]
-        return pd.DataFrame(rows), total
-
-    def _find_best_bundles(
-        self,
-        selected: list[str],
-        pool: pd.DataFrame,
-        require_full_coverage: bool,
-    ) -> pd.DataFrame:
-        """Score and rank bundle packages by subject coverage."""
-        if "course_scope" in pool.columns:
-            pool = pool[pool["course_scope"] == "Full Course (คอร์สเตรียมสอบ/รวมเทอม)"]
-        selected_set = set(selected)
-        bundles = pool[(pool["course_type"] == "คอร์สแพ็กเกจ") & (pool["price"] > 0)].copy()
-        if bundles.empty:
-            return pd.DataFrame()
-
-        records = []
-        for _, row in bundles.iterrows():
-            covered = self._get_bundle_subjects(row)
-            overlap = covered & selected_set
-            if require_full_coverage and overlap != selected_set:
-                continue
-            if not overlap:
-                continue
-            score = len(overlap) / len(selected_set)
-            records.append({
-                "คอร์ส": row["course_name"],
-                "สถาบัน": row["institute_name"],
-                "ครอบคลุมวิชา": ", ".join(sorted(overlap)),
-                "coverage_score": round(score, 2),
-                "ชั่วโมง": row["total_hours"],
-                "ราคา (฿)": row["price"],
-                "url": row["url"],
-            })
-
-        if not records:
-            return pd.DataFrame()
-        result = pd.DataFrame(records)
-        result = result.sort_values(
-            ["coverage_score", "ราคา (฿)"], ascending=[False, True]
-        )
-        return result.head(5).reset_index(drop=True)
-
-    # ── Public API ────────────────────────────────────────────────────────────
 
     @property
     def core_subjects(self) -> list[str]:
         return CORE_SUBJECTS
 
     def render(self, filtered: pd.DataFrame, filtered_tutor_map: pd.DataFrame) -> None:
-        st.markdown(f"""
+        st.markdown(
+            f"""
         <div class="page-hero">
-          <p class="eyebrow">Smart Bundle Calculator</p>
-          <h1>🧮 เปรียบเทียบซื้อแยก vs. แพ็กเกจรวม</h1>
-          <p class="subtitle">เลือกวิชาที่อยากเรียน → ระบบเปรียบเทียบให้ว่า ซื้อแยกวิชา กับ ซื้อแพ็กเกจรวม แบบไหนคุ้มกว่า
-            &nbsp;—&nbsp; วิเคราะห์จาก <strong>{len(filtered):,}</strong> คอร์ส (ตาม Smart Filters)
+          <p class="eyebrow">Operations Research · SciPy HiGHS MILP</p>
+          <h1>🧮 Smart Bundle Optimizer (ILP)</h1>
+          <p class="subtitle">เลือกวิชาที่ต้องการเรียนและงบประมาณ — ระบบใช้ <strong>Integer Linear Programming</strong>
+            หาชุดคอร์สผสมที่คุ้มค่าที่สุดจาก <strong>{len(filtered):,}</strong> คอร์ส (ตาม Smart Filters)
           </p>
         </div>
-        """, unsafe_allow_html=True)
-        st.divider()
+        """,
+            unsafe_allow_html=True,
+        )
 
-        # ── User Inputs ───────────────────────────────────────────────────────
-        col_a, col_b = st.columns([3, 1])
-
-        with col_a:
+        # ── Controls Row 1 ────────────────────────────────────────────────────
+        col_subj, col_mode = st.columns([2, 1])
+        with col_subj:
             selected_subjects: list[str] = st.multiselect(
-                "📚 เลือกวิชาที่อยากเรียน (เลือกได้มากกว่า 1 วิชา)",
+                "📚 เลือกวิชาที่อยากเรียน (เลือกอย่างน้อย 1 วิชา)",
                 options=CORE_SUBJECTS,
-                default=[],
+                default=["คณิตศาสตร์", "ฟิสิกส์", "เคมี"],
                 key="tab3_bundle_subjects",
             )
-        with col_b:
-            coverage_mode = st.radio(
-                "🎯 แพ็กเกจที่แสดง",
-                options=["ครบทุกวิชาที่เลือก", "บางวิชาก็ได้"],
-                index=1,
-                key="tab3_coverage_mode",
+        with col_mode:
+            mode_label = st.radio(
+                "⚙️ โหมด Optimization",
+                options=[
+                    "Minimize Cost (ครบทุกวิชา)",
+                    "Maximize Coverage & Hours (ภายใต้งบ)",
+                ],
+                index=0,
+                key="tab3_opt_mode",
             )
 
-        if len(selected_subjects) < 2:
-            st.info("กรุณาเลือกอย่างน้อย **2 วิชา** เพื่อเปรียบเทียบ")
+        mode = "min_cost" if mode_label.startswith("Minimize") else "max_value"
+
+        # ── Controls Row 2 ────────────────────────────────────────────────────
+        c_budget, c_scope, c_inst = st.columns([2, 1, 1])
+        with c_budget:
+            if mode == "min_cost":
+                use_budget_cap = st.checkbox(
+                    "💰 จำกัดงบประมาณสูงสุด (Budget Cap)",
+                    value=False,
+                    key="tab3_use_budget_cap",
+                )
+                max_budget = (
+                    float(
+                        st.number_input(
+                            "งบประมาณสูงสุด (฿)",
+                            min_value=500,
+                            max_value=100000,
+                            value=15000,
+                            step=500,
+                            key="tab3_budget_min_cost",
+                        )
+                    )
+                    if use_budget_cap
+                    else None
+                )
+            else:
+                max_budget = float(
+                    st.slider(
+                        "💰 งบประมาณสูงสุด (฿)",
+                        min_value=1000,
+                        max_value=50000,
+                        value=10000,
+                        step=500,
+                        key="tab3_budget_max_val",
+                    )
+                )
+
+        with c_scope:
+            full_course_only = st.toggle(
+                "🔖 Full Course เท่านั้น",
+                value=True,
+                help="ตัดคอร์สแยกบท (Chapter) ออกเพื่อเทียบเฉพาะ Full Course",
+                key="tab3_full_only",
+            )
+        with c_inst:
+            single_institute_only = st.toggle(
+                "🏫 สถาบันเดียวเท่านั้น",
+                value=False,
+                help="บังคับให้คอร์สทั้งหมดที่เลือกมาจากสถาบันเดียวกัน",
+                key="tab3_single_inst",
+            )
+
+        if not selected_subjects:
+            st.info("กรุณาเลือกอย่างน้อย **1 วิชา** เพื่อรันตัวคำนวณ ILP Optimizer")
             return
 
-        require_full = coverage_mode == "ครบทุกวิชาที่เลือก"
+        if filtered.empty:
+            st.warning("ไม่พบคอร์สที่ตรงกับ Smart Filters ด้านซ้าย กรุณาปรับตัวกรอง")
+            return
 
-        # ── Compute ───────────────────────────────────────────────────────────
-        singles_df, singles_total = self._find_cheapest_singles(selected_subjects, filtered)
-        bundles_df = self._find_best_bundles(selected_subjects, filtered, require_full)
+        # ── Run MILP Solver ───────────────────────────────────────────────────
+        result = optimize_bundle_ilp(
+            selected_subjects=selected_subjects,
+            pool=filtered,
+            mode=mode,
+            max_budget=max_budget,
+            full_course_only=full_course_only,
+            single_institute_only=single_institute_only,
+        )
 
-        best_bundle_price = (
-            float(bundles_df.iloc[0]["ราคา (฿)"]) if not bundles_df.empty else None
-        )
-        saving = (
-            (singles_total - best_bundle_price)
-            if best_bundle_price is not None
-            else None
-        )
+        st.divider()
+
+        if result.status == "empty":
+            st.warning(result.message)
+            return
+
+        if result.status == "infeasible":
+            st.error(f"❌ {result.message}")
+            if result.min_required_budget is not None:
+                st.info(
+                    f"💡 **คำแนะนำ:** หากเพิ่มงบเป็น **฿{result.min_required_budget:,.0f}** "
+                    "ขึ้นไป ระบบสามารถจัดชุดคอร์สที่ครอบคลุมครบทุกวิชาได้"
+                )
+            return
 
         # ── KPI Row ───────────────────────────────────────────────────────────
-        m1, m2, m3 = st.columns(3)
-        m1.metric(
-            "🧾 ราคาซื้อแยกรวม",
-            f"฿{singles_total:,.0f}" if singles_total > 0 else "N/A",
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("💳 งบรวมที่เหมาะสมที่สุด", f"฿{result.total_cost:,.0f}")
+        k2.metric(
+            "⏱️ ชั่วโมงเรียนรวม",
+            f"{result.total_hours:,.1f} ชม.",
+            delta=f"เฉลี่ย ฿{result.effective_pph:,.1f}/ชม.",
+            delta_color="off",
         )
-        m2.metric(
-            "📦 ราคาแพ็กเกจดีสุด",
-            f"฿{best_bundle_price:,.0f}" if best_bundle_price is not None else "ไม่พบแพ็กเกจ",
-        )
-        if saving is not None:
-            m3.metric(
-                "💰 ประหยัดได้",
-                f"฿{abs(saving):,.0f}",
-                delta=f"{'ถูกกว่า' if saving > 0 else 'แพงกว่า'} {abs(saving):,.0f} ฿",
-                delta_color="normal" if saving > 0 else "inverse",
+        if result.savings_vs_singles is not None and result.savings_pct is not None:
+            k3.metric(
+                "💰 เทียบซื้อแยกแต่ละวิชา",
+                f"฿{result.baseline_singles_cost:,.0f}",
+                delta=(
+                    f"ประหยัด ฿{result.savings_vs_singles:,.0f} ({result.savings_pct:.1f}%)"
+                    if result.savings_vs_singles >= 0
+                    else f"เพิ่ม ฿{abs(result.savings_vs_singles):,.0f}"
+                ),
+                delta_color="normal" if result.savings_vs_singles >= 0 else "inverse",
             )
         else:
-            m3.metric("💰 ประหยัดได้", "—")
+            k3.metric("💰 เทียบซื้อแยกแต่ละวิชา", "N/A", delta="คอร์สแยกไม่ครบทุกวิชา", delta_color="off")
 
-        # ── Visual Comparison Chart ──────────────────────────────────────────
-        if best_bundle_price is not None:
-            import plotly.express as px
-            chart_data = pd.DataFrame({
-                "Category": ["ซื้อแยกวิชา (Cheapest Singles)", "แพ็กเกจที่แนะนำ (Best Bundle)"],
-                "Price": [singles_total, best_bundle_price],
-                "Color": ["#94A3B8", "#2563EB"]
-            })
+        k4.metric(
+            "🎯 ครอบคลุมวิชา",
+            f"{len(result.covered_subjects)} / {len(selected_subjects)} วิชา",
+            delta=f"HiGHS Optimal · {result.solve_time_ms:.1f} ms",
+            delta_color="off",
+        )
+
+        if result.missing_subjects:
+            st.warning(
+                f"⚠️ ภายใต้งบและเงื่อนไขปัจจุบัน ยังไม่ครอบคลุมวิชา: "
+                f"**{', '.join(sorted(result.missing_subjects))}**"
+            )
+
+        # ── Optimal Combo Table ───────────────────────────────────────────────
+        st.markdown(
+            f"""
+        <div class="section-header" style="margin-top:.75rem;">
+          <div class="icon">✨</div>
+          <div>
+            <h2>ชุดคอร์สที่ ILP แนะนำ <span class="count-badge">{len(result.selected_courses)} คอร์ส</span></h2>
+            <p>{result.message}</p>
+          </div>
+        </div>
+        """,
+            unsafe_allow_html=True,
+        )
+
+        opt_cols = [
+            col
+            for col in [
+                "institute_name",
+                "course_name",
+                "covered_subjects",
+                "course_type",
+                "total_hours",
+                "price",
+                "price_per_hour",
+                "url",
+            ]
+            if col in result.selected_courses.columns
+        ]
+        st.dataframe(
+            result.selected_courses[opt_cols],
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "institute_name": "สถาบัน",
+                "course_name": "ชื่อคอร์ส",
+                "covered_subjects": "วิชาที่ครอบคลุม",
+                "course_type": "ประเภท",
+                "total_hours": st.column_config.NumberColumn("ชั่วโมง", format="%.1f"),
+                "price": st.column_config.NumberColumn("ราคา (฿)", format="฿%,.0f"),
+                "price_per_hour": st.column_config.NumberColumn("฿/ชม.", format="฿%.1f"),
+                "url": st.column_config.LinkColumn("ลิงก์", help="คลิกเพื่อเปิดหน้าคอร์ส"),
+            },
+        )
+
+        # ── Strategy Comparison Chart ─────────────────────────────────────────
+        chart_rows = [
+            {
+                "Strategy": "ILP Optimal Combo (SciPy HiGHS)",
+                "Cost (THB)": result.total_cost,
+            }
+        ]
+        if result.baseline_singles_complete and not math.isnan(result.baseline_singles_cost):
+            chart_rows.append(
+                {
+                    "Strategy": "Cheapest Singles (All Separate)",
+                    "Cost (THB)": result.baseline_singles_cost,
+                }
+            )
+        if not result.best_single_bundle_df.empty:
+            full_cov_bundles = result.best_single_bundle_df[
+                result.best_single_bundle_df["coverage_score"] >= 0.99
+            ]
+            if not full_cov_bundles.empty:
+                chart_rows.append(
+                    {
+                        "Strategy": "Best Single All-in-One Bundle",
+                        "Cost (THB)": float(full_cov_bundles.iloc[0]["ราคา (฿)"]),
+                    }
+                )
+
+        if len(chart_rows) > 1:
+            comp_df = pd.DataFrame(chart_rows)
             fig_comp = px.bar(
-                chart_data,
-                x="Price",
-                y="Category",
-                orientation='h',
+                comp_df,
+                x="Cost (THB)",
+                y="Strategy",
+                orientation="h",
+                color="Strategy",
                 text_auto=",.0f",
-                color="Category",
                 color_discrete_map={
-                    "ซื้อแยกวิชา (Cheapest Singles)": "#94A3B8",
-                    "แพ็กเกจที่แนะนำ (Best Bundle)": "#2563EB"
+                    "ILP Optimal Combo (SciPy HiGHS)": "#2563EB",
+                    "Cheapest Singles (All Separate)": "#94A3B8",
+                    "Best Single All-in-One Bundle": "#10B981",
                 },
-                labels={"Price": "ราคา (บาท)", "Category": ""},
+                labels={"Cost (THB)": "งบรวม (บาท)", "Strategy": ""},
             )
             fig_comp.update_layout(
                 showlegend=False,
-                height=250,
-                margin=dict(l=20, r=20, t=30, b=20),
-                xaxis=dict(title="ราคา (บาท)")
+                height=240,
+                margin=dict(l=16, r=16, t=24, b=16),
+                title="เปรียบเทียบงบรวม: ILP Hybrid Combo vs. Baseline",
             )
-            st.plotly_chart(fig_comp, use_container_width=True)
+            st.plotly_chart(fig_comp, width="stretch")
 
         st.divider()
 
-        # ── Side-by-Side Comparison ───────────────────────────────────────────
+        # ── Side-by-Side Baseline Reference ───────────────────────────────────
         left, right = st.columns(2)
 
         with left:
-            st.markdown("""
+            st.markdown(
+                """
             <div class="section-header">
-              <div class="icon">🧧</div>
+              <div class="icon">🧾</div>
               <div>
-                <h2>ซื้อแยกวิชา (ราคาถูกสุดต่อวิชา)</h2>
-                <p>คอร์สราคาถูกที่สุดสำหรับแต่ละวิชา</p>
+                <h2>Baseline 1: ซื้อแยกถูกสุดต่อวิชา</h2>
+                <p>Cheapest single-subject course per target subject</p>
               </div>
             </div>
-            """, unsafe_allow_html=True)
+            """,
+                unsafe_allow_html=True,
+            )
+            singles_df = result.baseline_singles_df
+            missing_singles = singles_df[singles_df["ราคา (฿)"].isna()]["วิชา"].tolist()
             display_singles = singles_df.copy()
             display_singles["ราคา (฿)"] = display_singles["ราคา (฿)"].apply(
                 lambda x: f"฿{x:,.0f}" if pd.notna(x) else "ไม่มีคอร์สแยก"
             )
             st.dataframe(
                 display_singles[["วิชา", "คอร์ส", "สถาบัน", "ราคา (฿)"]],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
-            st.markdown(
-                f'<div style="font-size:.875rem;font-weight:700;color:#0F172A;'
-                f'padding:.75rem 0 .5rem;">'
-                f'ยอดรวม: ฿{singles_total:,.0f}</div>',
-                unsafe_allow_html=True,
-            )
-
-            missing = singles_df[
-                singles_df["ราคา (฿)"] == "ไม่มีคอร์สแยก"
-            ]["วิชา"].tolist()
-            if missing:
+            if missing_singles:
                 st.warning(
-                    f"⚠️ ไม่พบคอร์สแยกสำหรับ: {', '.join(missing)} "
-                    "(อาจเป็นเพราะ sidebar filter กรองออกไป)"
+                    f"⚠️ ไม่พบคอร์สแยกสำหรับ: {', '.join(missing_singles)} "
+                    "(อาจถูกกรองออกโดย Smart Filters)"
                 )
 
         with right:
-            st.markdown("""
+            st.markdown(
+                """
             <div class="section-header">
               <div class="icon" style="background:linear-gradient(135deg,#10B981,#059669);">&#128230;</div>
               <div>
-                <h2>แพ็กเกจที่แนะนำ</h2>
-                <p>Bundle courses ranked by coverage &amp; value</p>
+                <h2>Baseline 2: แพ็กเกจเดี่ยวที่คุ้มสุด</h2>
+                <p>Top single bundle packages ranked by coverage &amp; price</p>
               </div>
             </div>
-            """, unsafe_allow_html=True)
-            if bundles_df.empty:
-                verb = "ครอบคลุมทุกวิชา" if require_full else "ครอบคลุมบางวิชา"
-                st.warning(
-                    f"ไม่พบแพ็กเกจที่{verb}ที่คุณเลือก\n\n"
-                    "ลองเปลี่ยนเป็น **บางวิชาก็ได้** หรือปรับ Smart Filters ด้านซ้าย"
-                )
+            """,
+                unsafe_allow_html=True,
+            )
+            if result.best_single_bundle_df.empty:
+                st.info("ไม่พบคอร์สแพ็กเกจเดี่ยวที่ครอบคลุมวิชาที่เลือก")
             else:
-                display_bundles = bundles_df.copy()
-                display_bundles["coverage_score"] = display_bundles["coverage_score"].apply(
-                    lambda x: f"{x * 100:.0f}%"
-                )
-                display_bundles["ราคา (฿)"] = display_bundles["ราคา (฿)"].apply(
-                    lambda x: f"฿{x:,.0f}"
-                )
+                disp_b = result.best_single_bundle_df.copy()
+                disp_b["coverage_score"] = disp_b["coverage_score"].apply(lambda x: f"{x * 100:.0f}%")
+                disp_b["ราคา (฿)"] = disp_b["ราคา (฿)"].apply(lambda x: f"฿{x:,.0f}")
                 st.dataframe(
-                    display_bundles[[
-                        "คอร์ส", "สถาบัน", "ครอบคลุมวิชา",
-                        "coverage_score", "ชั่วโมง", "ราคา (฿)",
-                    ]].rename(columns={"coverage_score": "ครอบคลุม %"}),
-                    use_container_width=True,
+                    disp_b[["คอร์ส", "สถาบัน", "ครอบคลุมวิชา", "coverage_score", "ชั่วโมง", "ราคา (฿)"]].rename(
+                        columns={"coverage_score": "ครอบคลุม %"}
+                    ),
+                    width="stretch",
                     hide_index=True,
                 )
-                if saving is not None and saving > 0:
-                    st.success(
-                        f"✅ แพ็กเกจนี้ถูกกว่าซื้อแยก **฿{saving:,.0f}** "
-                        f"({saving / singles_total * 100:.1f}%)"
-                    )
-                elif saving is not None and saving <= 0:
-                    st.info(
-                        f"แพ็กเกจนี้แพงกว่าซื้อแยก ฿{abs(saving):,.0f} "
-                        "— แต่อาจให้ชั่วโมงเรียนมากกว่าหรือครอบคลุมวิชาได้ดีกว่า"
-                    )
+
+        # ── Mathematical Formulation Expander ─────────────────────────────────
+        with st.expander("📐 Mathematical Formulation (Integer Linear Programming)"):
+            st.markdown(
+                r"""
+Let binary decision variable $x_i \in \{0, 1\}$ indicate whether course $i \in \{1,\dots,N\}$ with price $p_i$, hours $h_i$, and covered subject set $C_i$ is selected for target subjects $S$:
+
+**Mode 1 — Minimum Cost Set Cover (`min_cost`)**:
+$$\min_{x \in \{0,1\}^N} \sum_{i=1}^{N} (p_i + \varepsilon)\, x_i \quad \text{s.t.} \quad \sum_{i:\, s \in C_i} x_i \ge 1 \;\; \forall s \in S, \qquad \sum_{i=1}^{N} p_i x_i \le B_{\max}$$
+
+**Mode 2 — Budget-Constrained Value Maximization (`max_value`)** with subject indicator $y_s \in \{0,1\}$:
+$$\max_{x, y} \left( W \sum_{s \in S} y_s + \sum_{i=1}^{N} h_i x_i \right) \quad \text{s.t.} \quad y_s \le \sum_{i:\, s \in C_i} x_i, \;\; \sum_{i:\, s \in C_i} x_i \le 2, \;\; \sum_{i=1}^{N} p_i x_i \le B_{\max}$$
+
+When **Single Institute Only** is active, binary indicators $z_k \in \{0,1\}$ enforce $\sum_k z_k \le 1$ and $x_i \le z_{k(i)}$ for every course $i$ belonging to institute $k(i)$.
+                """
+            )
