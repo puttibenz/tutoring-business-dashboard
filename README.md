@@ -15,7 +15,7 @@ An end-to-end **Applied Math & Data Science** market intelligence platform analy
 
 ## 🚀 Live Dashboard
 
-- **Streamlit Community Cloud**: [`https://<your-app-name>.streamlit.app`](https://<your-app-name>.streamlit.app) *(deployable in 1 click directly from `main.py` using the pinned runtime `requirements.txt` — replace placeholder URL once live)*
+- **Streamlit Community Cloud**: [`https://tutoring-business-dashboard-gtfhnsmpsef5usaalbsg5c.streamlit.app/`](https://tutoring-business-dashboard-gtfhnsmpsef5usaalbsg5c.streamlit.app/) *(deployable in 1 click directly from `main.py` using the pinned runtime `requirements.txt` — replace placeholder URL once live)*
 
 ---
 
