@@ -4,8 +4,8 @@
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.68-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![SciPy HiGHS](https://img.shields.io/badge/OR-SciPy%20HiGHS%20MILP-8CAAE6)](https://scipy.org/)
 [![scikit-learn](https://img.shields.io/badge/ML-scikit--learn%20RidgeCV-F7931E?logo=scikit-learn&logoColor=white)](https://scikit-learn.org/)
-[![Tests](https://img.shields.io/badge/pytest-13%20passed-10B981?logo=pytest&logoColor=white)](tests/)
-[![Live Dashboard](https://img.shields.io/badge/Live%20Dashboard-Streamlit%20Cloud-FF4B4B)](https://<your-app-name>.streamlit.app)
+[![CI](https://github.com/puttibenz/tutoring-business-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/puttibenz/tutoring-business-dashboard/actions/workflows/ci.yml)
+[![Live Dashboard](https://img.shields.io/badge/Live%20Dashboard-Streamlit%20Cloud-FF4B4B)](https://tutoring-business-dashboard-gtfhnsmpsef5usaalbsg5c.streamlit.app/)
 
 > 🌐 **Language**: **English** | [ภาษาไทย (Thai Summary)](README.th.md)
 
@@ -15,7 +15,7 @@ An end-to-end **Applied Math & Data Science** market intelligence platform analy
 
 ## 🚀 Live Dashboard
 
-- **Streamlit Community Cloud**: [`https://tutoring-business-dashboard-gtfhnsmpsef5usaalbsg5c.streamlit.app/`](https://tutoring-business-dashboard-gtfhnsmpsef5usaalbsg5c.streamlit.app/) *(deployable in 1 click directly from `main.py` using the pinned runtime `requirements.txt` — replace placeholder URL once live)*
+- **Streamlit Community Cloud**: [`https://tutoring-business-dashboard-gtfhnsmpsef5usaalbsg5c.streamlit.app/`](https://tutoring-business-dashboard-gtfhnsmpsef5usaalbsg5c.streamlit.app/) *(deployed on Python 3.12 using the pinned runtime `requirements.txt`)*
 
 ---
 

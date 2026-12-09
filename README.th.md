@@ -4,7 +4,7 @@
 
 แพลตฟอร์ม **Applied Math & Data Science** แบบครบวงจรสำหรับวิเคราะห์ตลาดคอร์สเรียนกวดวิชาในประเทศไทย รวบรวมข้อมูลจริง **439 คอร์ส** จาก **5 สถาบันชั้นนำ** (**59 ติวเตอร์**, **639 ความสัมพันธ์คอร์ส–ติวเตอร์**) ตั้งแต่ขั้นตอน Web Scraping (Selenium), Data Cleaning, การวิเคราะห์เชิงพรรณนา (EDA) ไปจนถึงการหาชุดคอร์สคุ้มค่าที่สุดด้วย **Integer Linear Programming (ILP)** และการประเมินราคายุติธรรมด้วย **Log-Linear Ridge Regression**
 
-- **Live Dashboard (Streamlit Cloud)**: [`https://<your-app-name>.streamlit.app`](https://<your-app-name>.streamlit.app) *(อัปเดตลิงก์หลังกด Deploy จาก `main.py`)*
+- **Live Dashboard (Streamlit Cloud)**: [`https://tutoring-business-dashboard-gtfhnsmpsef5usaalbsg5c.streamlit.app/`](https://tutoring-business-dashboard-gtfhnsmpsef5usaalbsg5c.streamlit.app/)
 
 ---
 
